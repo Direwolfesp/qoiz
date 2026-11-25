@@ -105,7 +105,7 @@ pub const DecodeOptions = struct {
 };
 
 /// Dumps all the pixels data to the destination `out` using the desired format in `options`
-pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!void {
+pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!Header {
     const header: Header = try .parse(self.reader);
     self.left = header.height * header.width;
     while (self.nextPixel()) |pixel| {
@@ -115,6 +115,7 @@ pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!voi
             .grayscale => try out.writeByte(pixel.toGrayScale()),
         }
     }
+    return header;
 }
 
 /// Internal pixel representation layout used

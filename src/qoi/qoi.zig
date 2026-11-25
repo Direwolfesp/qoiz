@@ -19,11 +19,24 @@ pub const Image = struct {
     }
 };
 
-pub fn loadImage(io: Io, path: []const u8, gpa: Allocator) Image {
-    _ = io;
-    _ = path;
-    _ = gpa;
-    std.debug.panic("TODO: loadImage", .{});
+pub fn loadImage(io: Io, gpa: Allocator, path: []const u8, format: Decoder.OutputFormat) !Image {
+    const file = try Io.Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+
+    var read_buf: [2048]u8 = undefined;
+    var file_reader = file.reader(io, &read_buf);
+
+    var aw: Io.Writer.Allocating = .init(gpa);
+    errdefer aw.deinit();
+
+    var dec: Decoder = .init(&file_reader.interface);
+    const metadata = try dec.decode(&aw.writer, .{ .output_format = format });
+    return .{
+        .format = format,
+        .height = metadata.height,
+        .width = metadata.width,
+        .pixels = try aw.toOwnedSlice(),
+    };
 }
 
 /// Supported encoded channels in qoi format

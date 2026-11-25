@@ -4,24 +4,40 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    // ---- qoi module ----
     const qoi = b.createModule(.{
         .optimize = optimize,
         .target = target,
         .root_source_file = b.path("src/qoi/qoi.zig"),
     });
 
+    // ---- raylib dep ----
+    const raylib_dep = b.dependency("raylib_zig", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const raylib = raylib_dep.module("raylib"); // main raylib module
+    const raygui = raylib_dep.module("raygui"); // raygui module
+    const raylib_artifact = raylib_dep.artifact("raylib"); // raylib C library
+
+    // ---- main module ----
+    const main_mod = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .optimize = optimize,
+        .target = target,
+        .imports = &.{
+            .{ .name = "qoi", .module = qoi },
+            .{ .name = "raylib", .module = raylib },
+            .{ .name = "raygui", .module = raygui },
+        },
+    });
+    main_mod.linkLibrary(raylib_artifact);
+
+    // ---- main exe ----
     const exe = b.addExecutable(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .optimize = optimize,
-            .target = target,
-            .imports = &.{
-                .{ .name = "qoi", .module = qoi },
-            },
-        }),
+        .root_module = main_mod,
         .name = "qoi",
     });
-
     b.installArtifact(exe);
 
     // ---- Run program ----
