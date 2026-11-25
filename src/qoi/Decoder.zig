@@ -12,7 +12,7 @@ left: u64 = 0,
 repeat: u64 = 0,
 /// An array of previously seen pixel values. Their position
 /// is calculated by a hash function of the color value.
-seen_pixels: [64]Pixel = @splat(.default),
+seen_pixels: [64]Pixel = @splat(.transparent),
 /// Last seen pixel hash, needed because its not possible to index
 /// last pixel trivialy.
 last_hash: ?usize = null,
@@ -95,7 +95,7 @@ fn nextPixel(self: *Decoder) ?Pixel {
     return pixel;
 }
 
-pub const Error =
+pub const Error = error{PartialDecoding} ||
     Io.Writer.Error ||
     Io.Reader.Error ||
     Header.ParseError;
@@ -115,6 +115,8 @@ pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!Hea
             .grayscale => try out.writeByte(pixel.toGrayScale()),
         }
     }
+    if (self.left != 0) return error.PartialDecoding;
+    try out.flush(); // should I flush or the caller?
     return header;
 }
 
@@ -131,6 +133,13 @@ const Pixel = struct {
         .green = 0,
         .blue = 0,
         .alpha = 255,
+    };
+
+    pub const transparent: Pixel = .{
+        .red = 0,
+        .green = 0,
+        .blue = 0,
+        .alpha = 0,
     };
 
     /// Used to calculate the pixel index

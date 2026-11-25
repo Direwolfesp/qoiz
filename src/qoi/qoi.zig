@@ -52,7 +52,7 @@ pub const Colorspace = enum(u8) {
     all = 1,
 };
 
-const RgbChunk = packed struct(u32) {
+const RgbChunk = extern struct {
     tag: u8 = RgbChunk.Tag,
     red: u8,
     green: u8,
@@ -65,7 +65,7 @@ const RgbChunk = packed struct(u32) {
     }
 };
 
-const RgbaChunk = packed struct(u40) {
+const RgbaChunk = extern struct {
     tag: u8 = RgbaChunk.Tag,
     red: u8,
     green: u8,
@@ -80,10 +80,10 @@ const RgbaChunk = packed struct(u40) {
 };
 
 const IndexChunk = packed struct(u8) {
-    tag: u2 = IndexChunk.Tag,
     /// Encoders must not issue more than 1 consecutive Index chunks
     /// to the same index (use Run instead). 0..63
     index: u6,
+    tag: u2 = IndexChunk.Tag,
 
     const Tag: u2 = 0b00;
 
@@ -95,33 +95,34 @@ const IndexChunk = packed struct(u8) {
 /// Diffs are applied using wraparound add to the RGB values.
 /// Diffs are stored with a bias of 2.
 const DiffChunk = packed struct(u8) {
-    tag: u2 = DiffChunk.Tag,
-    red: u2,
-    green: u2,
     blue: u2,
+    green: u2,
+    red: u2,
+    tag: u2 = DiffChunk.Tag,
 
     const Tag: u2 = 0b01;
 
     pub fn redDiff(self: DiffChunk) u8 {
-        return self.red -% 2;
+        return @as(u8, self.red) -% 2;
     }
 
     pub fn greenDiff(self: DiffChunk) u8 {
-        return self.green -% 2;
+        return @as(u8, self.green) -% 2;
     }
 
     pub fn blueDiff(self: DiffChunk) u8 {
-        return self.blue -% 2;
+        return @as(u8, self.blue) -% 2;
     }
 
     test "Diff bias calculation" {
         const diff: DiffChunk = .{
             .red = 0b00,
             .green = 0b11,
-            .blue = 0,
+            .blue = 0b01,
         };
-        try std.testing.expectEqual(-2, diff.redDiff());
+        try std.testing.expectEqual(254, diff.redDiff());
         try std.testing.expectEqual(1, diff.greenDiff());
+        try std.testing.expectEqual(255, diff.blueDiff());
     }
 
     pub fn format(self: DiffChunk, out: *Io.Writer) Io.Writer.Error!void {
@@ -134,28 +135,40 @@ const DiffChunk = packed struct(u8) {
 };
 
 const LumaChunk = packed struct(u16) {
-    tag: u2 = LumaChunk.Tag,
-    /// bias of 32
-    green: u6,
     /// bias of 8
     /// dred_green = (cur_px.red - prev_px.red) - (cur_px.green - prev_px.green)
     red: u4,
     /// bias of 8
     /// dblue_green = (cur_px.blue - prev_px.blue) - (cur_px.green - prev_px.green)
     blue: u4,
+    /// bias of 32
+    green: u6,
+    tag: u2 = LumaChunk.Tag,
 
     const Tag: u2 = 0b10;
 
     pub fn greenDiff(self: LumaChunk) u8 {
-        return self.green -% 32;
+        return @as(u8, self.green) -% 32;
     }
 
     pub fn redDiff(self: LumaChunk) u8 {
-        return (self.red -% 8) +% self.greenDiff();
+        return (@as(u8, self.red) -% 8) +% self.greenDiff();
     }
 
     pub fn blueDiff(self: LumaChunk) u8 {
-        return (self.blue -% 8) +% self.greenDiff();
+        return (@as(u8, self.blue) -% 8) +% self.greenDiff();
+    }
+
+    test "Luma bias calculation" {
+        const luma: LumaChunk = .{
+            .green = 35,
+            .red = 6,
+            .blue = 10,
+        };
+
+        try std.testing.expectEqual(3, luma.greenDiff());
+        try std.testing.expectEqual(1, luma.redDiff());
+        try std.testing.expectEqual(5, luma.blueDiff());
     }
 
     pub fn format(self: LumaChunk, out: *Io.Writer) Io.Writer.Error!void {
@@ -168,16 +181,15 @@ const LumaChunk = packed struct(u16) {
 };
 
 const RunChunk = packed struct(u8) {
-    tag: u2 = RunChunk.Tag,
     /// run-length repeating the previous pixel: 1..62
     /// Bias of -1. (63, 64 are illegal)
     run: u6,
+    tag: u2 = RunChunk.Tag,
 
     const Tag: u2 = 0b11;
 
     pub fn getRun(self: RunChunk) u6 {
-        std.debug.assert(self.run != 0); // alternatively could do -| 1
-        return self.run - 1;
+        return self.run + 1;
     }
 
     pub fn format(self: RunChunk, out: *Io.Writer) Io.Writer.Error!void {
@@ -222,6 +234,7 @@ pub const Chunk = union(enum) {
                 else => switch (two_bits) {
                     IndexChunk.Tag => {
                         const index: IndexChunk = @bitCast(first_byte);
+                        std.debug.assert(index.index >= 0 and index.index <= 63);
                         self.r.toss(1);
                         return .{ .index = index };
                     },
@@ -236,6 +249,7 @@ pub const Chunk = union(enum) {
                     },
                     RunChunk.Tag => {
                         const run: RunChunk = @bitCast(first_byte);
+                        std.debug.assert(run.getRun() >= 1 and run.getRun() <= 62);
                         self.r.toss(1);
                         return .{ .run = run };
                     },
