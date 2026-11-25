@@ -12,7 +12,7 @@ height: u32,
 channels: qoi.Channels,
 colorspace: qoi.Colorspace,
 
-const ParseError = Io.Reader.Error || error{
+pub const ParseError = Io.Reader.Error || error{
     BadHeader,
 };
 

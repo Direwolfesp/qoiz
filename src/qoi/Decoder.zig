@@ -31,70 +31,94 @@ pub const OutputFormat = enum {
     grayscale,
 };
 
-const DecodeOptions = struct {
-    output_format: OutputFormat = .rgb,
-};
-
+/// Returns the last seen pixel or the `Pixel.default` if
+/// no previously seen one.
 fn lastPixel(self: *Decoder) Pixel {
-    return self.seen_pixels[self.seen_pixels.len - 1];
+    return self.seen_pixels[self.last_hash orelse return .default];
 }
 
+/// Marks the pixel as the lastly consumed pixel.
+fn registerPixel(self: *Decoder, p: Pixel) void {
+    const hash = p.hash();
+    self.last_hash = hash;
+    self.seen_pixels[hash] = p;
+}
+
+/// This function shall provide a new pixel until we
+/// completed the entire image.
+///
+/// Note that this function works on a higher level than
+/// Chunk data, as there might be much less chunks that
+/// actual pixels due to compression.
 fn nextPixel(self: *Decoder) ?Pixel {
+    // we finished decoding pixels
     if (self.left == 0) return null;
+
+    // Run case: consume the last seen pixel again.
+    // No need to register it.
     if (self.repeat != 0) {
         self.repeat -= 1;
-        return self.seen_pixels[self.seen_pixels.len - 1];
+        self.left -= 1;
+        return self.lastPixel();
     }
 
+    // Otherwise ask for a new chunk and process it
     const chunk = self.chunk_iter.next() orelse return null;
+
     const pixel: Pixel = switch (chunk) {
         .rgb => |rgb| .fromRgb(rgb.red, rgb.green, rgb.blue),
         .rgba => |rgba| .fromRgba(rgba.red, rgba.green, rgba.blue, rgba.alpha),
         .index => |index_chunk| self.seen_pixels[index_chunk.index],
         .diff => |diff| blk: {
-            var last_pixel = self.seen_pixels[self.seen_pixels.len - 1];
+            var last_pixel = self.lastPixel();
             last_pixel.red +%= diff.redDiff();
             last_pixel.green +%= diff.greenDiff();
             last_pixel.blue +%= diff.blueDiff();
             break :blk last_pixel;
         },
         .luma => |luma| blk: {
-            var last_pixel = self.seen_pixels[self.seen_pixels.len - 1];
+            var last_pixel = self.lastPixel();
             last_pixel.red +%= luma.redDiff();
             last_pixel.green +%= luma.greenDiff();
             last_pixel.blue +%= luma.blueDiff();
             break :blk last_pixel;
         },
-        .run => |run| blk: {
-            const repeat = run.getRun();
-            const last_pixel = self.seen_pixels[self.seen_pixels.len - 1];
-            break :blk last_pixel;
+        .run => |run_chunk| blk: {
+            self.repeat = run_chunk.getRun();
+            self.repeat -= 1;
+            break :blk self.lastPixel();
         },
     };
 
+    self.registerPixel(pixel);
+    self.left -= 1;
     return pixel;
 }
 
-pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) !void {
+pub const Error =
+    Io.Writer.Error ||
+    Io.Reader.Error ||
+    Header.ParseError;
+
+pub const DecodeOptions = struct {
+    output_format: OutputFormat = .rgb,
+};
+
+/// Dumps all the pixels data to the destination `out` using the desired format in `options`
+pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!void {
     const header: Header = try .parse(self.reader);
     self.left = header.height * header.width;
-
-    var i: u64 = 0;
-    var iter: qoi.Chunk.Iterator = .init(self.reader);
-    while (iter.next()) |chunk| {
-        if (i >= num_pixels) break;
+    while (self.nextPixel()) |pixel| {
         switch (options.output_format) {
             .rgb => try out.writeAll(&[3]u8{ pixel.red, pixel.green, pixel.blue }),
-            .rgba => try out.writeAll(&[3]u8{ pixel.red, pixel.green, pixel.blue, pixel.alpha }),
+            .rgba => try out.writeAll(&[4]u8{ pixel.red, pixel.green, pixel.blue, pixel.alpha }),
             .grayscale => try out.writeByte(pixel.toGrayScale()),
         }
-        self.seen_pixels[pixel.indexPosition()] = pixel;
-        i += 1;
     }
 }
 
-/// Internal pixel representation layout.
-/// Might not match output format.
+/// Internal pixel representation layout used
+/// for applying common transformations
 const Pixel = struct {
     red: u8,
     green: u8,
@@ -108,12 +132,21 @@ const Pixel = struct {
         .alpha = 255,
     };
 
-    fn indexPosition(self: Pixel) usize {
-        return (self.red * 3 + self.green * 5 + self.blue * 7 + self.alpha * 11) % 64;
+    /// Used to calculate the pixel index
+    /// into the Decoder internal array[64] of seen pixels.
+    pub fn hash(self: Pixel) usize {
+        return (@as(u32, self.red) * 3 +
+            @as(u32, self.green) * 5 +
+            @as(u32, self.blue) * 7 +
+            @as(u32, self.alpha) * 11) % 64;
     }
 
-    fn toGrayScale(self: Pixel) u8 {
-        return self.red * 0.3 + self.green * 0.59 + self.blue * 0.11;
+    pub fn toGrayScale(self: Pixel) u8 {
+        const gray =
+            @as(f32, @floatFromInt(self.red)) * 0.3 +
+            @as(f32, @floatFromInt(self.green)) * 0.59 +
+            @as(f32, @floatFromInt(self.blue)) * 0.11;
+        return @intFromFloat(gray);
     }
 
     pub fn fromRgb(red: u8, green: u8, blue: u8) Pixel {
