@@ -1,0 +1,7 @@
+.{
+    .name = .qoi,
+    .version = "0.0.1",
+    .minimum_zig_version = "0.17.1",
+    .paths = .{""},
+    .fingerprint = 0x7c7975e12906ac44,
+}

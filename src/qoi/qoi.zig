@@ -1,0 +1,240 @@
+const std = @import("std");
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+
+pub const Decoder = @import("Decoder.zig");
+
+pub const Image = struct {
+    width: u64,
+    height: u64,
+    /// The output pixel format
+    format: Decoder.OutputFormat,
+    /// All pixels in the desired `format`.
+    /// Represented row by row, left to right, top to bottom.
+    pixels: []const u8,
+
+    pub fn deinit(self: *Image, gpa: Allocator) void {
+        gpa.free(self.pixels);
+        self.* = undefined;
+    }
+};
+
+pub fn loadImage(io: Io, path: []const u8, gpa: Allocator) Image {
+    _ = io;
+    _ = path;
+    _ = gpa;
+    std.debug.panic("TODO: loadImage", .{});
+}
+
+/// Supported encoded channels in qoi format
+pub const Channels = enum(u8) {
+    rgb = 3,
+    rgba = 4,
+};
+
+pub const Colorspace = enum(u8) {
+    /// sRGB with linear alpha
+    srgb = 0,
+    /// all channels linear
+    all = 1,
+};
+
+const RgbChunk = packed struct(u32) {
+    tag: u8 = RgbChunk.Tag,
+    red: u8,
+    green: u8,
+    blue: u8,
+
+    const Tag: u8 = 0b11111110;
+
+    pub fn format(self: RgbChunk, out: *Io.Writer) Io.Writer.Error!void {
+        return out.print("rgb({d},{d},{d})", .{ self.red, self.green, self.blue });
+    }
+};
+
+const RgbaChunk = packed struct(u40) {
+    tag: u8 = RgbaChunk.Tag,
+    red: u8,
+    green: u8,
+    blue: u8,
+    alpha: u8,
+
+    const Tag: u8 = 0b11111111;
+
+    pub fn format(self: RgbaChunk, out: *Io.Writer) Io.Writer.Error!void {
+        return out.print("rgba({d},{d},{d},{d})", .{ self.red, self.green, self.blue, self.alpha });
+    }
+};
+
+const IndexChunk = packed struct(u8) {
+    tag: u2 = IndexChunk.Tag,
+    /// Encoders must not issue more than 1 consecutive Index chunks
+    /// to the same index (use Run instead). 0..63
+    index: u6,
+
+    const Tag: u2 = 0b00;
+
+    pub fn format(self: IndexChunk, out: *Io.Writer) Io.Writer.Error!void {
+        return out.print("index({d})", .{self.index});
+    }
+};
+
+/// Diffs are applied using wraparound add to the RGB values.
+/// Diffs are stored with a bias of 2.
+const DiffChunk = packed struct(u8) {
+    tag: u2 = DiffChunk.Tag,
+    red: u2,
+    green: u2,
+    blue: u2,
+
+    const Tag: u2 = 0b01;
+
+    pub fn redDiff(self: DiffChunk) u8 {
+        return self.red -% 2;
+    }
+
+    pub fn greenDiff(self: DiffChunk) u8 {
+        return self.green -% 2;
+    }
+
+    pub fn blueDiff(self: DiffChunk) u8 {
+        return self.blue -% 2;
+    }
+
+    test "Diff bias calculation" {
+        const diff: DiffChunk = .{
+            .red = 0b00,
+            .green = 0b11,
+            .blue = 0,
+        };
+        try std.testing.expectEqual(-2, diff.redDiff());
+        try std.testing.expectEqual(1, diff.greenDiff());
+    }
+
+    pub fn format(self: DiffChunk, out: *Io.Writer) Io.Writer.Error!void {
+        return out.print("diff({d},{d},{d})", .{
+            self.redDiff(),
+            self.greenDiff(),
+            self.blueDiff(),
+        });
+    }
+};
+
+const LumaChunk = packed struct(u16) {
+    tag: u2 = LumaChunk.Tag,
+    /// bias of 32
+    green: u6,
+    /// bias of 8
+    /// dred_green = (cur_px.red - prev_px.red) - (cur_px.green - prev_px.green)
+    red: u4,
+    /// bias of 8
+    /// dblue_green = (cur_px.blue - prev_px.blue) - (cur_px.green - prev_px.green)
+    blue: u4,
+
+    const Tag: u2 = 0b10;
+
+    pub fn greenDiff(self: LumaChunk) u8 {
+        return self.green -% 32;
+    }
+
+    pub fn redDiff(self: LumaChunk) u8 {
+        return (self.red -% 8) +% self.greenDiff();
+    }
+
+    pub fn blueDiff(self: LumaChunk) u8 {
+        return (self.blue -% 8) +% self.greenDiff();
+    }
+
+    pub fn format(self: LumaChunk, out: *Io.Writer) Io.Writer.Error!void {
+        return out.print("luma({d},{d},{d})", .{
+            self.green,
+            self.red,
+            self.blue,
+        });
+    }
+};
+
+const RunChunk = packed struct(u8) {
+    tag: u2 = RunChunk.Tag,
+    /// run-length repeating the previous pixel: 1..62
+    /// Bias of -1. (63, 64 are illegal)
+    run: u6,
+
+    const Tag: u2 = 0b11;
+
+    pub fn getRun(self: RunChunk) u6 {
+        std.debug.assert(self.run != 0); // alternatively could do -| 1
+        return self.run - 1;
+    }
+
+    pub fn format(self: RunChunk, out: *Io.Writer) Io.Writer.Error!void {
+        return out.print("run(x{d})", .{self.getRun()});
+    }
+};
+
+pub const Chunk = union(enum) {
+    rgb: RgbChunk,
+    rgba: RgbaChunk,
+    index: IndexChunk,
+    diff: DiffChunk,
+    luma: LumaChunk,
+    run: RunChunk,
+
+    pub fn format(self: Chunk, out: *Io.Writer) Io.Writer.Error!void {
+        return switch (self) {
+            inline else => |chunk| out.print("{f}", .{chunk}),
+        };
+    }
+
+    pub const Iterator = struct {
+        r: *Io.Reader,
+
+        pub fn init(r: *Io.Reader) Iterator {
+            return .{ .r = r };
+        }
+
+        pub fn next(self: *Iterator) ?Chunk {
+            const first_byte = self.r.peekByte() catch return null;
+            const two_bits: u2 = @truncate(first_byte >> 6);
+
+            switch (first_byte) {
+                RgbChunk.Tag => {
+                    const rgb = self.r.takeStruct(RgbChunk, .little) catch return null;
+                    return .{ .rgb = rgb };
+                },
+                RgbaChunk.Tag => {
+                    const rgba = self.r.takeStruct(RgbaChunk, .little) catch return null;
+                    return .{ .rgba = rgba };
+                },
+                else => switch (two_bits) {
+                    IndexChunk.Tag => {
+                        const index: IndexChunk = @bitCast(first_byte);
+                        self.r.toss(1);
+                        return .{ .index = index };
+                    },
+                    DiffChunk.Tag => {
+                        const diff: DiffChunk = @bitCast(first_byte);
+                        self.r.toss(1);
+                        return .{ .diff = diff };
+                    },
+                    LumaChunk.Tag => {
+                        const luma = self.r.takeStruct(LumaChunk, .little) catch return null;
+                        return .{ .luma = luma };
+                    },
+                    RunChunk.Tag => {
+                        const run: RunChunk = @bitCast(first_byte);
+                        self.r.toss(1);
+                        return .{ .run = run };
+                    },
+                },
+            }
+        }
+    };
+};
+
+test {
+    _ = @import("Header.zig");
+    _ = @import("Decoder.zig");
+    _ = DiffChunk;
+    _ = std.testing.refAllDecls(@This());
+}
