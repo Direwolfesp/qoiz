@@ -23,6 +23,7 @@ fn outputPpm(io: Io, image: qoi.Image) !void { // ppm format
 /// User raylib for rendering the image
 fn renderImage(image: qoi.Image) !void {
     rl.setConfigFlags(.{ .window_resizable = true, .msaa_4x_hint = true });
+    rl.setTargetFPS(60);
     rl.initWindow(1270, 720, "qoiz_image_viewer");
     defer rl.closeWindow();
 
@@ -39,6 +40,8 @@ fn renderImage(image: qoi.Image) !void {
     };
     const img_texture = try rl.Texture.fromImage(img);
     defer img_texture.unload();
+
+    var rotation: f32 = 0;
 
     while (!rl.windowShouldClose()) {
         rl.beginDrawing();
@@ -58,36 +61,46 @@ fn renderImage(image: qoi.Image) !void {
         const v_ratio = screen_height / image_height;
         const ratio = @min(h_ratio, v_ratio);
         const dest_rec: rl.Rectangle = .init(
-            (screen_width - image_width * ratio) / 2,
-            (screen_height - image_height * ratio) / 2,
+            screen_width / 2,
+            screen_height / 2,
             image_width * ratio,
             image_height * ratio,
         );
+
+        // this will be subtracted to dest_rec.{x,y}
+        // so that is centered no matter what
+        const origin: rl.Vector2 = .{
+            .x = dest_rec.width / 2,
+            .y = dest_rec.height / 2,
+        };
 
         rl.clearBackground(.black);
         rl.drawTexturePro(
             img_texture,
             src_rec,
             dest_rec,
-            .{ .x = 0, .y = 0 },
-            0,
+            origin,
+            rotation,
             .white,
         );
+
+        if (rl.isKeyDown(.space)) {
+            rotation += rl.getFrameTime() * 30;
+        }
     }
 }
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const gpa = init.gpa;
+    var args = init.minimal.args.iterate();
+    const prog = args.next().?;
+
+    const filename = args.next() orelse {
+        std.process.fatal("usage: {s} <image.qoi>", .{prog});
+    };
 
     // decode image
-    // const filename = "./test_images/dice.qoi";
-    const filename = "./test_images/wikipedia_008.qoi";
-    // const filename = "./test_images/kodim10.qoi";
-    // const filename = "./test_images/kodim23.qoi";
-    // const filename = "./test_images/qoi_logo.qoi";
-    // const filename = "./test_images/testcard.qoi";
-    // const filename = "./test_images/testcard_rgba.qoi";
     var image = try qoi.loadImage(io, gpa, filename, .rgb);
     defer image.deinit(gpa);
     std.log.info("Decoded {q}: {d}x{d}px | {B}", .{
