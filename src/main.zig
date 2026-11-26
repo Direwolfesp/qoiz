@@ -20,7 +20,8 @@ fn outputPpm(io: Io, image: qoi.Image) !void { // ppm format
     try wr.flush();
 }
 
-fn outputRaylib(image: qoi.Image) !void {
+/// User raylib for rendering the image
+fn renderImage(image: qoi.Image) !void {
     rl.setConfigFlags(.{ .window_resizable = true, .msaa_4x_hint = true });
     rl.initWindow(1270, 720, "qoiz_image_viewer");
     defer rl.closeWindow();
@@ -43,8 +44,35 @@ fn outputRaylib(image: qoi.Image) !void {
         rl.beginDrawing();
         defer rl.endDrawing();
 
+        // everything to float
+        const screen_height: f32 = @floatFromInt(rl.getScreenHeight());
+        const screen_width: f32 = @floatFromInt(rl.getScreenWidth());
+        const image_width: f32 = @floatFromInt(image.width);
+        const image_height: f32 = @floatFromInt(image.height);
+
+        // always show the full image
+        const src_rec: rl.Rectangle = .init(0, 0, image_width, image_height);
+
+        // maximize in the given space
+        const h_ratio = screen_width / image_width;
+        const v_ratio = screen_height / image_height;
+        const ratio = @min(h_ratio, v_ratio);
+        const dest_rec: rl.Rectangle = .init(
+            (screen_width - image_width * ratio) / 2,
+            (screen_height - image_height * ratio) / 2,
+            image_width * ratio,
+            image_height * ratio,
+        );
+
         rl.clearBackground(.black);
-        rl.drawTexture(img_texture, 0, 0, .white);
+        rl.drawTexturePro(
+            img_texture,
+            src_rec,
+            dest_rec,
+            .{ .x = 0, .y = 0 },
+            0,
+            .white,
+        );
     }
 }
 
@@ -68,5 +96,5 @@ pub fn main(init: std.process.Init) !void {
         image.height,
         image.pixels.len,
     });
-    try outputRaylib(image);
+    try renderImage(image);
 }
