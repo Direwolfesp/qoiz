@@ -104,8 +104,13 @@ pub const DecodeOptions = struct {
     output_format: OutputFormat = .rgb,
 };
 
+pub const ImageInfo = struct {
+    width: u32,
+    height: u32,
+};
+
 /// Dumps all the pixels data to the destination `out` using the desired format in `options`
-pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!Header {
+pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!ImageInfo {
     const header: Header = try .parse(self.reader);
     self.left = header.height * header.width;
     while (self.nextPixel()) |pixel| {
@@ -116,8 +121,10 @@ pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!Hea
         }
     }
     if (self.left != 0) return error.PartialDecoding;
-    try out.flush(); // should I flush or the caller?
-    return header;
+    return .{
+        .width = header.width,
+        .height = header.height,
+    };
 }
 
 /// Internal pixel representation layout used

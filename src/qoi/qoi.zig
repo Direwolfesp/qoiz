@@ -5,8 +5,8 @@ const Allocator = std.mem.Allocator;
 pub const Decoder = @import("Decoder.zig");
 
 pub const Image = struct {
-    width: u64,
-    height: u64,
+    width: u32,
+    height: u32,
     /// The output pixel format
     format: Decoder.OutputFormat,
     /// All pixels in the desired `format`.
@@ -31,6 +31,7 @@ pub fn loadImage(io: Io, gpa: Allocator, path: []const u8, format: Decoder.Outpu
 
     var dec: Decoder = .init(&file_reader.interface);
     const metadata = try dec.decode(&aw.writer, .{ .output_format = format });
+
     return .{
         .format = format,
         .height = metadata.height,
@@ -223,7 +224,21 @@ pub const Chunk = union(enum) {
             return .{ .r = r };
         }
 
+        const end_trailer = [8]u8{
+            0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00,
+            0x00, 0x01,
+        };
+
         pub fn next(self: *Iterator) ?Chunk {
+            // End of stream marker. Not really necessary
+            // as the decoder will already stop when all pixels
+            // are done.
+            const arr = self.r.peekArray(end_trailer.len) catch return null;
+            if (std.mem.eql(u8, &end_trailer, arr)) {
+                return null;
+            }
+
             const first_byte = self.r.peekByte() catch return null;
             const two_bits: u2 = @truncate(first_byte >> 6);
 
@@ -254,7 +269,7 @@ pub const Chunk = union(enum) {
                     },
                     RunChunk.Tag => {
                         const run: RunChunk = @bitCast(first_byte);
-                        std.debug.assert(run.getRun() >= 1 and run.getRun() <= 62);
+                        std.debug.assert(run.getRun() >= 1 and run.getRun() <= 64);
                         self.r.toss(1);
                         return .{ .run = run };
                     },
