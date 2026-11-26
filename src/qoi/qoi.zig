@@ -135,26 +135,31 @@ const DiffChunk = packed struct(u8) {
 };
 
 const LumaChunk = packed struct(u16) {
-    /// bias of 8
-    /// dred_green = (cur_px.red - prev_px.red) - (cur_px.green - prev_px.green)
-    red: u4,
-    /// bias of 8
-    /// dblue_green = (cur_px.blue - prev_px.blue) - (cur_px.green - prev_px.green)
-    blue: u4,
-    /// bias of 32
+    // ---- Byte[0] ----
+    // lsb to msb
     green: u6,
     tag: u2 = LumaChunk.Tag,
 
+    // ---- Byte[1] ----
+    // lsb to msb
+    blue: u4,
+    red: u4,
+
     const Tag: u2 = 0b10;
 
+    /// bias of 32
     pub fn greenDiff(self: LumaChunk) u8 {
         return @as(u8, self.green) -% 32;
     }
 
+    /// bias of 8
+    /// dred_green = (cur_px.red - prev_px.red) - (cur_px.green - prev_px.green)
     pub fn redDiff(self: LumaChunk) u8 {
         return (@as(u8, self.red) -% 8) +% self.greenDiff();
     }
 
+    /// bias of 8
+    /// dblue_green = (cur_px.blue - prev_px.blue) - (cur_px.green - prev_px.green)
     pub fn blueDiff(self: LumaChunk) u8 {
         return (@as(u8, self.blue) -% 8) +% self.greenDiff();
     }

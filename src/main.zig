@@ -53,9 +53,15 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
 
     // decode image
-    const filename = "./test_images/kodim23.qoi";
+    // const filename = "./test_images/dice.qoi";
+    const filename = "./test_images/wikipedia_008.qoi";
     var image = try qoi.loadImage(io, gpa, filename, .rgba);
     defer image.deinit(gpa);
-    std.debug.print("Parsed {q}: {d}x{d}\n", .{ filename, image.width, image.height });
+    std.log.info("Decoded {q}: {d}x{d}px | {B}", .{
+        filename,
+        image.width,
+        image.height,
+        image.pixels.len,
+    });
     try outputRaylib(image);
 }

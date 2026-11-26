@@ -56,7 +56,7 @@ fn nextPixel(self: *Decoder) ?Pixel {
 
     // Run case: consume the last seen pixel again.
     // No need to register it.
-    if (self.repeat != 0) {
+    if (self.repeat > 0) {
         self.repeat -= 1;
         self.left -= 1;
         return self.lastPixel();
