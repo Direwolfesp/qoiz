@@ -19,6 +19,8 @@ last_hash: ?usize = null,
 /// Source of encoded chunks
 reader: *Io.Reader,
 chunk_iter: qoi.Chunk.Iterator,
+/// Error information available when decoding failed
+error_msg: ?[]const u8 = null,
 
 pub fn init(r: *Io.Reader) Decoder {
     return .{ .reader = r, .chunk_iter = .init(r) };
@@ -95,10 +97,9 @@ fn nextPixel(self: *Decoder) ?Pixel {
     return pixel;
 }
 
-pub const Error = error{PartialDecoding} ||
-    Io.Writer.Error ||
-    Io.Reader.Error ||
-    Header.ParseError;
+pub const Error = Io.Writer.Error || Io.Reader.Error || error{
+    DecodeFailure,
+};
 
 pub const DecodeOptions = struct {
     output_format: OutputFormat = .rgb,
@@ -111,16 +112,41 @@ pub const ImageInfo = struct {
 
 /// Dumps all the pixels data to the destination `out` using the desired format in `options`
 pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!ImageInfo {
-    const header: Header = try .parse(self.reader);
+    const header = Header.parse(self.reader) catch |err| switch (err) {
+        error.BadHeader => {
+            self.error_msg = "Not a QOI image";
+            return error.DecodeFailure;
+        },
+        else => |e| {
+            self.error_msg = "I/O Error";
+            return e;
+        },
+    };
+
     self.left = header.height * header.width;
+
     while (self.nextPixel()) |pixel| {
         switch (options.output_format) {
-            .rgb => try out.writeAll(&[3]u8{ pixel.red, pixel.green, pixel.blue }),
-            .rgba => try out.writeAll(&[4]u8{ pixel.red, pixel.green, pixel.blue, pixel.alpha }),
+            .rgb => try out.writeAll(&[3]u8{
+                pixel.red,
+                pixel.green,
+                pixel.blue,
+            }),
+            .rgba => try out.writeAll(&[4]u8{
+                pixel.red,
+                pixel.green,
+                pixel.blue,
+                pixel.alpha,
+            }),
             .grayscale => try out.writeByte(pixel.toGrayScale()),
         }
     }
-    if (self.left != 0) return error.PartialDecoding;
+
+    if (self.left != 0) {
+        self.error_msg = "Partial decoding";
+        return error.DecodeFailure;
+    }
+
     return .{
         .width = header.width,
         .height = header.height,
@@ -130,17 +156,12 @@ pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!Ima
 /// Internal pixel representation layout used
 /// for applying common transformations
 const Pixel = struct {
-    red: u8,
-    green: u8,
-    blue: u8,
-    alpha: u8,
+    red: u8 = 0,
+    green: u8 = 0,
+    blue: u8 = 0,
+    alpha: u8 = 255,
 
-    pub const default: Pixel = .{
-        .red = 0,
-        .green = 0,
-        .blue = 0,
-        .alpha = 255,
-    };
+    pub const default: Pixel = .{};
 
     pub const transparent: Pixel = .{
         .red = 0,

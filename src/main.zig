@@ -42,16 +42,35 @@ fn renderImage(image: qoi.Image) !void {
     defer img_texture.unload();
 
     var rotation: f32 = 0;
+    var zoom: f32 = 0;
 
     while (!rl.windowShouldClose()) {
-        rl.beginDrawing();
-        defer rl.endDrawing();
-
-        // everything to float
+        // Input variables
         const screen_height: f32 = @floatFromInt(rl.getScreenHeight());
         const screen_width: f32 = @floatFromInt(rl.getScreenWidth());
         const image_width: f32 = @floatFromInt(image.width);
         const image_height: f32 = @floatFromInt(image.height);
+        const mouse_pos: rl.Vector2 = rl.getMousePosition();
+        const wheel = rl.getMouseWheelMove();
+        const frame_time = rl.getFrameTime();
+
+        _ = mouse_pos;
+
+        // zoom
+        zoom += wheel * 30;
+        std.log.debug("wheel: {d}, zoom: {d}", .{ wheel, zoom });
+
+        // rotation
+        if (rl.isKeyDown(.space)) {
+            rotation += frame_time * 30;
+        }
+        if (rl.isKeyDown(.r) and rl.isKeyDown(.left_shift)) {
+            rotation = 0;
+        } else if (rl.isKeyPressed(.r)) {
+            rotation += 90;
+        }
+        rotation = @mod(rotation, 360);
+        // std.log.debug("rotation: {d}", .{rotation});
 
         // always show the full image
         const src_rec: rl.Rectangle = .init(0, 0, image_width, image_height);
@@ -74,6 +93,10 @@ fn renderImage(image: qoi.Image) !void {
             .y = dest_rec.height / 2,
         };
 
+        // ---- Drawing ----
+        rl.beginDrawing();
+        defer rl.endDrawing();
+
         rl.clearBackground(.black);
         rl.drawTexturePro(
             img_texture,
@@ -83,10 +106,6 @@ fn renderImage(image: qoi.Image) !void {
             rotation,
             .white,
         );
-
-        if (rl.isKeyDown(.space)) {
-            rotation += rl.getFrameTime() * 30;
-        }
     }
 }
 
@@ -101,8 +120,11 @@ pub fn main(init: std.process.Init) !void {
     };
 
     // decode image
-    var image = try qoi.loadImage(io, gpa, filename, .rgb);
+    var image = qoi.loadImage(io, gpa, filename, .rgb) catch |err| {
+        std.process.fatal("{t} ({s})", .{ err, qoi.err_msg orelse "Unknown" });
+    };
     defer image.deinit(gpa);
+
     std.log.info("Decoded {q}: {d}x{d}px | {B}", .{
         filename,
         image.width,

@@ -19,6 +19,9 @@ pub const Image = struct {
     }
 };
 
+/// Global. This message is present after a decoding error
+pub var err_msg: ?[]const u8 = null;
+
 pub fn loadImage(io: Io, gpa: Allocator, path: []const u8, format: Decoder.OutputFormat) !Image {
     const file = try Io.Dir.cwd().openFile(io, path, .{});
     defer file.close(io);
@@ -30,7 +33,10 @@ pub fn loadImage(io: Io, gpa: Allocator, path: []const u8, format: Decoder.Outpu
     errdefer aw.deinit();
 
     var dec: Decoder = .init(&file_reader.interface);
-    const metadata = try dec.decode(&aw.writer, .{ .output_format = format });
+    const metadata = dec.decode(&aw.writer, .{ .output_format = format }) catch |err| {
+        err_msg = dec.error_msg;
+        return err;
+    };
 
     return .{
         .format = format,
