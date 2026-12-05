@@ -9,7 +9,7 @@
     },
     .minimum_zig_version = "0.17.1",
     .paths = .{
-        "src/qoi",
+        "src",
         "build.zig",
         "build.zig.zon",
     },
