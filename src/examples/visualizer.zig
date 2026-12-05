@@ -5,11 +5,11 @@ const rl = @import("raylib");
 const Io = std.Io;
 
 fn outputPpm(io: Io, image: qoi.Image) !void { // ppm format
+    if (image.format != .rgb) return error.FormatUnsupported;
     const ppm_file = try Io.Dir.cwd().createFile(io, "./output.ppm", .{});
     defer ppm_file.close(io);
     var wr_buf: [4096]u8 = undefined;
     var wr = ppm_file.writer(io, &wr_buf);
-
     try wr.interface.writeAll("P3\n");
     try wr.interface.print("{d} {d}\n", .{ image.width, image.height });
     try wr.interface.writeAll("255\n");
@@ -38,7 +38,7 @@ fn renderImage(image: qoi.Image) !void {
         .width = @intCast(image.width),
         .mipmaps = 1,
     };
-    const img_texture = try rl.Texture.fromImage(img);
+    const img_texture: rl.Texture = try .fromImage(img);
     defer img_texture.unload();
 
     var rotation: f32 = 0;
@@ -58,7 +58,7 @@ fn renderImage(image: qoi.Image) !void {
 
         // zoom
         zoom += wheel * 30;
-        std.log.debug("wheel: {d}, zoom: {d}", .{ wheel, zoom });
+        // std.log.debug("wheel: {d}, zoom: {d}", .{ wheel, zoom });
 
         // rotation
         if (rl.isKeyDown(.space)) {
@@ -115,21 +115,26 @@ pub fn main(init: std.process.Init) !void {
     var args = init.minimal.args.iterate();
     const prog = args.next().?;
 
-    const filename = args.next() orelse {
-        std.process.fatal("usage: {s} <image.qoi>", .{prog});
+    const directory = args.next() orelse {
+        std.process.fatal("usage: {s} <directory>", .{prog});
     };
 
-    // decode image
-    var image = qoi.loadImage(io, gpa, filename, .rgb) catch |err| {
-        std.process.fatal("{t} ({s})", .{ err, qoi.err_msg orelse "Unknown" });
-    };
-    defer image.deinit(gpa);
+    const images = try qoi.loadImagesFromDir(io, gpa, directory, .rgba) orelse return;
+    defer {
+        for (images) |*image| image.deinit(gpa);
+        gpa.free(images);
+    }
 
-    std.log.info("Decoded {q}: {d}x{d}px | {B}", .{
-        filename,
+    var rng_buf: [1]u8 = undefined;
+    io.random(&rng_buf);
+    const image = images[@as(usize, @intCast(rng_buf[0])) % images.len];
+
+    std.log.info("Decoded image: {d}x{d}px | {B}", .{
         image.width,
         image.height,
         image.pixels.len,
     });
+
+    // raylib loop
     try renderImage(image);
 }

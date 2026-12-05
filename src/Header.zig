@@ -1,6 +1,6 @@
 const std = @import("std");
 const Io = std.Io;
-const qoi = @import("qoi.zig");
+const qoi = @import("qoiz.zig");
 
 const Header = @This();
 

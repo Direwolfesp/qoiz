@@ -1,5 +1,5 @@
 .{
-    .name = .qoi,
+    .name = .qoiz,
     .version = "0.0.1",
     .dependencies = .{
         .raylib_zig = .{
@@ -8,6 +8,10 @@
         },
     },
     .minimum_zig_version = "0.17.1",
-    .paths = .{""},
-    .fingerprint = 0x7c7975e12906ac44,
+    .paths = .{
+        "src/qoi",
+        "build.zig",
+        "build.zig.zon",
+    },
+    .fingerprint = 0xb5a3dc34d41a7cc9,
 }

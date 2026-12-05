@@ -1,5 +1,5 @@
 const std = @import("std");
-const qoi = @import("qoi.zig");
+const qoi = @import("qoiz.zig");
 const Header = @import("Header.zig");
 const Io = std.Io;
 
@@ -163,12 +163,7 @@ const Pixel = struct {
 
     pub const default: Pixel = .{};
 
-    pub const transparent: Pixel = .{
-        .red = 0,
-        .green = 0,
-        .blue = 0,
-        .alpha = 0,
-    };
+    pub const transparent: Pixel = .{ .alpha = 0 };
 
     /// Used to calculate the pixel index
     /// into the Decoder internal array[64] of seen pixels.

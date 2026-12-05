@@ -22,6 +22,39 @@ pub const Image = struct {
 /// Global. This message is present after a decoding error
 pub var err_msg: ?[]const u8 = null;
 
+pub fn loadImagesFromDir(io: Io, gpa: Allocator, dirname: []const u8, format: Decoder.OutputFormat) !?[]Image {
+    var images: std.ArrayList(Image) = .empty;
+    errdefer {
+        for (images.items) |*image| image.deinit(gpa);
+        images.deinit(gpa);
+    }
+
+    const dir = try Io.Dir.cwd().openDir(io, dirname, .{ .iterate = true });
+    defer dir.close(io);
+
+    var dir_iter = dir.iterate();
+    while (try dir_iter.next(io)) |entry| switch (entry.kind) {
+        .file => {
+            if (!std.mem.eql(u8, Io.Dir.path.extension(entry.name), ".qoi")) continue;
+            var path_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+            var path_writer: Io.Writer = .fixed(&path_buf);
+            path_writer.print("{f}", .{
+                Io.Dir.path.fmtJoin(&.{ dirname, entry.name }),
+            }) catch unreachable;
+            var image = try loadImage(io, gpa, path_writer.buffered(), format);
+            errdefer image.deinit(gpa);
+            try images.append(gpa, image);
+            std.log.debug("loaded image {q}", .{path_writer.buffered()});
+        },
+        else => continue,
+    };
+
+    return if (images.items.len == 0)
+        null
+    else
+        try images.toOwnedSlice(gpa);
+}
+
 pub fn loadImage(io: Io, gpa: Allocator, path: []const u8, format: Decoder.OutputFormat) !Image {
     const file = try Io.Dir.cwd().openFile(io, path, .{});
     defer file.close(io);
