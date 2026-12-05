@@ -4,22 +4,6 @@ const rl = @import("raylib");
 
 const Io = std.Io;
 
-fn outputPpm(io: Io, image: qoi.Image) !void { // ppm format
-    if (image.format != .rgb) return error.FormatUnsupported;
-    const ppm_file = try Io.Dir.cwd().createFile(io, "./output.ppm", .{});
-    defer ppm_file.close(io);
-    var wr_buf: [4096]u8 = undefined;
-    var wr = ppm_file.writer(io, &wr_buf);
-    try wr.interface.writeAll("P3\n");
-    try wr.interface.print("{d} {d}\n", .{ image.width, image.height });
-    try wr.interface.writeAll("255\n");
-    var window = std.mem.window(u8, image.pixels, 3, 3);
-    while (window.next()) |rgb| {
-        try wr.interface.print("{d} {d} {d}\n", .{ rgb[0], rgb[1], rgb[2] });
-    }
-    try wr.flush();
-}
-
 /// User raylib for rendering the image
 fn renderImage(image: qoi.Image) !void {
     rl.setConfigFlags(.{ .window_resizable = true, .msaa_4x_hint = true });
@@ -33,6 +17,7 @@ fn renderImage(image: qoi.Image) !void {
             .grayscale => .uncompressed_grayscale,
             .rgb => .uncompressed_r8g8b8,
             .rgba => .uncompressed_r8g8b8a8,
+            .ppm => unreachable,
         },
         .height = @intCast(image.height),
         .width = @intCast(image.width),

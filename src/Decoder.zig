@@ -31,6 +31,7 @@ pub const OutputFormat = enum {
     rgba,
     rgb,
     grayscale,
+    ppm,
 };
 
 /// Returns the last seen pixel or the `Pixel.default` if
@@ -125,21 +126,11 @@ pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!Ima
 
     self.left = header.height * header.width;
 
-    while (self.nextPixel()) |pixel| {
-        switch (options.output_format) {
-            .rgb => try out.writeAll(&[3]u8{
-                pixel.red,
-                pixel.green,
-                pixel.blue,
-            }),
-            .rgba => try out.writeAll(&[4]u8{
-                pixel.red,
-                pixel.green,
-                pixel.blue,
-                pixel.alpha,
-            }),
-            .grayscale => try out.writeByte(pixel.toGrayScale()),
-        }
+    switch (options.output_format) {
+        .rgb => try self.outputRgb(out),
+        .rgba => try self.outputRgba(out),
+        .grayscale => try self.outputGrayScale(out),
+        .ppm => try self.outputPpm(out, header.width, header.height),
     }
 
     if (self.left != 0) {
@@ -151,6 +142,46 @@ pub fn decode(self: *Decoder, out: *Io.Writer, options: DecodeOptions) Error!Ima
         .width = header.width,
         .height = header.height,
     };
+}
+
+fn outputGrayScale(self: *Decoder, out: *Io.Writer) !void {
+    while (self.nextPixel()) |pixel| {
+        try out.writeByte(pixel.toGrayScale());
+    }
+}
+
+fn outputRgba(self: *Decoder, out: *Io.Writer) !void {
+    while (self.nextPixel()) |pixel| {
+        try out.writeAll(&[4]u8{
+            pixel.red,
+            pixel.green,
+            pixel.blue,
+            pixel.alpha,
+        });
+    }
+}
+
+fn outputRgb(self: *Decoder, out: *Io.Writer) !void {
+    while (self.nextPixel()) |pixel| {
+        try out.writeAll(&[3]u8{
+            pixel.red,
+            pixel.green,
+            pixel.blue,
+        });
+    }
+}
+
+fn outputPpm(self: *Decoder, out: *Io.Writer, width: u32, height: u32) !void {
+    try out.writeAll("P3\n");
+    try out.print("{d} {d}\n", .{ width, height });
+    try out.writeAll("255\n");
+    while (self.nextPixel()) |pixel| {
+        try out.print("{d} {d} {d}\n", .{
+            pixel.red,
+            pixel.green,
+            pixel.blue,
+        });
+    }
 }
 
 /// Internal pixel representation layout used
